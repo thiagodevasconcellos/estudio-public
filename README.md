@@ -7,7 +7,7 @@ This repository is extracted from a larger private product and prepared specific
 ## What recruiters should see here
 
 - A real React + Vite + TypeScript product surface, not a toy.
-- Large interactive UI logic for multitrack playback, transport control, waveforms, A/B loops, markers, regions, and saved playlists.
+- Large interactive UI logic for multitrack playback, transport control, waveforms, A/B loops, markers, regions, mix snapshots, and saved playlists.
 - Product work beyond CRUD: Web Audio, synchronized transport, waveform rendering, local persistence, and playback ergonomics.
 - A standalone public demo mode powered by synthetic audio generated locally inside the repository.
 
@@ -19,6 +19,7 @@ Estudio is a practice workstation built for:
 - queue and saved playlists
 - A/B loop automation
 - timeline markers and regions
+- mix snapshots per session
 - waveform navigation and zoom
 - per-user playback preferences
 

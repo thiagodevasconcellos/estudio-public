@@ -153,6 +153,23 @@ type PlaybackCue = {
   updatedAt: string;
 };
 
+type MixSnapshotStemState = {
+  relativePath: string;
+  active: boolean;
+  muted: boolean;
+  soloed: boolean;
+  volume: number;
+};
+
+type MixSnapshot = {
+  id: string;
+  label: string;
+  primaryStemRelativePath: string | null;
+  stems: MixSnapshotStemState[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 type AnnotationEditorDraft = {
   label?: string;
   startSeconds?: string;
@@ -293,6 +310,7 @@ const TRANSPORT_VIEWPORT_ZOOM_IN_FACTOR = 0.7;
 const TRANSPORT_VIEWPORT_ZOOM_OUT_FACTOR = 1.45;
 const LOOP_PRESET_STORAGE_KEY_PREFIX = "nara-estudio-loop-presets";
 const PLAYBACK_CUE_STORAGE_KEY_PREFIX = "nara-estudio-playback-cues";
+const MIX_SNAPSHOT_STORAGE_KEY_PREFIX = "nara-estudio-mix-snapshots";
 const NAVIGATION_POINT_EPSILON_SECONDS = 0.05;
 const SMART_END_ENERGY_FLOOR = 0.002;
 const SMART_END_MIN_TRAILING_SILENCE_SECONDS = 1.2;
@@ -1244,6 +1262,10 @@ function buildPlaybackCueId() {
   return `cue-${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function buildMixSnapshotId() {
+  return `snap-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function buildLoopPresetStorageKey(
   sessionIdentity: string,
   ownerEmail: string | null | undefined,
@@ -1259,6 +1281,20 @@ function buildPlaybackCueStorageKey(
     `${PLAYBACK_CUE_STORAGE_KEY_PREFIX}:${sessionIdentity}`,
     ownerEmail,
   );
+}
+
+function buildMixSnapshotStorageKey(
+  sessionIdentity: string,
+  ownerEmail: string | null | undefined,
+) {
+  return buildUserScopedStorageKey(
+    `${MIX_SNAPSHOT_STORAGE_KEY_PREFIX}:${sessionIdentity}`,
+    ownerEmail,
+  );
+}
+
+function buildMixSnapshotLabel(index: number) {
+  return `Snapshot ${String(index + 1).padStart(2, "0")}`;
 }
 
 function sortLoopPresets(loopPresets: LoopPreset[]) {
@@ -1289,6 +1325,18 @@ function sortPlaybackCues(playbackCues: PlaybackCue[]) {
 
     if (left.kind !== right.kind) {
       return left.kind.localeCompare(right.kind, "pt-BR");
+    }
+
+    return left.label.localeCompare(right.label, "pt-BR");
+  });
+}
+
+function sortMixSnapshots(mixSnapshots: MixSnapshot[]) {
+  return [...mixSnapshots].sort((left, right) => {
+    const leftUpdatedAt = Date.parse(left.updatedAt);
+    const rightUpdatedAt = Date.parse(right.updatedAt);
+    if (Number.isFinite(leftUpdatedAt) && Number.isFinite(rightUpdatedAt) && leftUpdatedAt !== rightUpdatedAt) {
+      return rightUpdatedAt - leftUpdatedAt;
     }
 
     return left.label.localeCompare(right.label, "pt-BR");
@@ -1379,6 +1427,68 @@ function sanitizePlaybackCue(candidate: unknown) {
         ? playbackCue.updatedAt
         : new Date(0).toISOString(),
   } satisfies PlaybackCue;
+}
+
+function sanitizeMixSnapshotStemState(candidate: unknown) {
+  if (!candidate || typeof candidate !== "object") {
+    return null;
+  }
+
+  const mixSnapshotStemState = candidate as Partial<MixSnapshotStemState>;
+  if (
+    typeof mixSnapshotStemState.relativePath !== "string" ||
+    !mixSnapshotStemState.relativePath.trim()
+  ) {
+    return null;
+  }
+
+  return {
+    relativePath: mixSnapshotStemState.relativePath.trim(),
+    active: Boolean(mixSnapshotStemState.active),
+    muted: Boolean(mixSnapshotStemState.muted),
+    soloed: Boolean(mixSnapshotStemState.soloed),
+    volume: clampNumber(Number(mixSnapshotStemState.volume) || 0, 0, 1),
+  } satisfies MixSnapshotStemState;
+}
+
+function sanitizeMixSnapshot(candidate: unknown) {
+  if (!candidate || typeof candidate !== "object") {
+    return null;
+  }
+
+  const mixSnapshot = candidate as Partial<MixSnapshot>;
+  const sanitizedStemStates = (Array.isArray(mixSnapshot.stems) ? mixSnapshot.stems : [])
+    .map((stemState) => sanitizeMixSnapshotStemState(stemState))
+    .filter((stemState): stemState is MixSnapshotStemState => Boolean(stemState));
+
+  if (!sanitizedStemStates.length) {
+    return null;
+  }
+
+  return {
+    id:
+      typeof mixSnapshot.id === "string" && mixSnapshot.id.trim()
+        ? mixSnapshot.id
+        : buildMixSnapshotId(),
+    label:
+      typeof mixSnapshot.label === "string" && mixSnapshot.label.trim()
+        ? mixSnapshot.label.trim()
+        : buildMixSnapshotLabel(0),
+    primaryStemRelativePath:
+      typeof mixSnapshot.primaryStemRelativePath === "string" &&
+      mixSnapshot.primaryStemRelativePath.trim()
+        ? mixSnapshot.primaryStemRelativePath.trim()
+        : null,
+    stems: sanitizedStemStates,
+    createdAt:
+      typeof mixSnapshot.createdAt === "string" && mixSnapshot.createdAt.trim()
+        ? mixSnapshot.createdAt
+        : new Date(0).toISOString(),
+    updatedAt:
+      typeof mixSnapshot.updatedAt === "string" && mixSnapshot.updatedAt.trim()
+        ? mixSnapshot.updatedAt
+        : new Date(0).toISOString(),
+  } satisfies MixSnapshot;
 }
 
 function sanitizePlaylistItem(candidate: unknown) {
@@ -1510,6 +1620,121 @@ function readScopedStorageValue(scopedKey: string, legacyKey: string) {
   window.localStorage.setItem(scopedKey, legacyValue);
   window.localStorage.removeItem(legacyKey);
   return legacyValue;
+}
+
+function buildMixSnapshotFromStems(
+  stems: StudioStem[],
+  primaryStemId: string | null,
+  label: string,
+) {
+  const timestamp = new Date().toISOString();
+  const primaryStem = stems.find((stem) => stem.id === primaryStemId && !isMetronomeStem(stem)) ?? null;
+
+  return {
+    id: buildMixSnapshotId(),
+    label,
+    primaryStemRelativePath: primaryStem?.relativePath ?? null,
+    stems: getVisibleStems(stems).map((stem) => ({
+      relativePath: stem.relativePath,
+      active: stem.active,
+      muted: stem.muted,
+      soloed: stem.soloed,
+      volume: clampNumber(stem.volume, 0, 1),
+    })),
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  } satisfies MixSnapshot;
+}
+
+function applyMixSnapshotToStems(stems: StudioStem[], mixSnapshot: MixSnapshot) {
+  const mixSnapshotStemStateByPath = new Map(
+    mixSnapshot.stems.map((stemState) => [stemState.relativePath, stemState] as const),
+  );
+
+  const nextStems = stems.map((stem) => {
+    if (isMetronomeStem(stem)) {
+      return stem;
+    }
+
+    const storedStemState = mixSnapshotStemStateByPath.get(stem.relativePath);
+    if (!storedStemState) {
+      return {
+        ...stem,
+        active: false,
+        muted: false,
+        soloed: false,
+      };
+    }
+
+    return {
+      ...stem,
+      active: storedStemState.active,
+      muted: storedStemState.muted,
+      soloed: storedStemState.soloed,
+      volume: clampNumber(storedStemState.volume, 0, 1),
+    };
+  });
+
+  const nextPrimaryStemId =
+    (mixSnapshot.primaryStemRelativePath
+      ? nextStems.find((stem) => stem.relativePath === mixSnapshot.primaryStemRelativePath)?.id
+      : null) ?? choosePrimaryStemId(nextStems);
+
+  return {
+    nextStems,
+    nextPrimaryStemId,
+  };
+}
+
+function getNextMixSnapshotLabel(mixSnapshots: MixSnapshot[]) {
+  const usedLabels = new Set(mixSnapshots.map((mixSnapshot) => mixSnapshot.label));
+  let index = 0;
+
+  while (true) {
+    const candidateLabel = buildMixSnapshotLabel(index);
+    if (!usedLabels.has(candidateLabel)) {
+      return candidateLabel;
+    }
+    index += 1;
+  }
+}
+
+function formatMixSnapshotTimestamp(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return "agora";
+  }
+
+  return new Intl.DateTimeFormat("pt-BR", {
+    dateStyle: "short",
+    timeStyle: "short",
+  }).format(date);
+}
+
+function formatMixSnapshotSummary(mixSnapshot: MixSnapshot, stems: StudioStem[]) {
+  const activeStemCount = mixSnapshot.stems.filter((stemState) => stemState.active).length;
+  const mutedStemCount = mixSnapshot.stems.filter((stemState) => stemState.muted).length;
+  const soloStemCount = mixSnapshot.stems.filter((stemState) => stemState.soloed).length;
+  const primaryStemLabel =
+    (mixSnapshot.primaryStemRelativePath
+      ? stems.find((stem) => stem.relativePath === mixSnapshot.primaryStemRelativePath)?.label
+      : null) ??
+    mixSnapshot.stems.find((stemState) => stemState.active)?.relativePath
+      ?.split("/")
+      .pop()
+      ?.replace(/\.[^.]+$/, "") ??
+    "sem base";
+  const summaryParts = [`${activeStemCount} ativas`, `base ${primaryStemLabel}`];
+
+  if (soloStemCount > 0) {
+    summaryParts.push(`${soloStemCount} solo`);
+  }
+
+  if (mutedStemCount > 0) {
+    summaryParts.push(`${mutedStemCount} mute`);
+  }
+
+  return summaryParts.join(" · ");
 }
 
 function formatLoopPresetRange(loopPreset: LoopPreset, bpm: number | null) {
@@ -2556,6 +2781,7 @@ export function App() {
     Record<string, AnnotationEditorDraft>
   >({});
   const [selectedPlaybackCueId, setSelectedPlaybackCueId] = useState<string | null>(null);
+  const [mixSnapshots, setMixSnapshots] = useState<MixSnapshot[]>([]);
   const [playlistItems, setPlaylistItems] = useState<PlaylistItem[]>([]);
   const [playlistRepeatEnabled, setPlaylistRepeatEnabled] = useState(false);
   const [activePlaylistItemId, setActivePlaylistItemId] = useState<string | null>(null);
@@ -2633,6 +2859,7 @@ export function App() {
   const loadedLoopPresetStorageKeyRef = useRef<string | null>(null);
   const playbackCuesRef = useRef<PlaybackCue[]>([]);
   const loadedPlaybackCueStorageKeyRef = useRef<string | null>(null);
+  const loadedMixSnapshotStorageKeyRef = useRef<string | null>(null);
   const playlistItemsRef = useRef<PlaylistItem[]>([]);
   const playlistRepeatEnabledRef = useRef(false);
   const activePlaylistItemIdRef = useRef<string | null>(null);
@@ -2664,6 +2891,10 @@ export function App() {
     studioAuthState?.authenticated && currentSessionIdentity && authOwnerEmail
       ? buildPlaybackCueStorageKey(currentSessionIdentity, authOwnerEmail)
       : null;
+  const currentMixSnapshotStorageKey =
+    studioAuthState?.authenticated && currentSessionIdentity && authOwnerEmail
+      ? buildMixSnapshotStorageKey(currentSessionIdentity, authOwnerEmail)
+      : null;
   const lastSessionStorageKey = buildUserScopedStorageKey(LAST_SESSION_STORAGE_KEY, authOwnerEmail);
   const sessionDisplayStorageKey = buildUserScopedStorageKey(
     SESSION_DISPLAY_STORAGE_KEY,
@@ -2674,6 +2905,9 @@ export function App() {
     : null;
   const currentPlaybackLegacyStorageKey = currentSessionIdentity
     ? buildPlaybackCueStorageKey(currentSessionIdentity, null)
+    : null;
+  const currentMixSnapshotLegacyStorageKey = currentSessionIdentity
+    ? buildMixSnapshotStorageKey(currentSessionIdentity, null)
     : null;
   const playlistStorageKey = buildUserScopedStorageKey(PLAYLIST_STORAGE_KEY, authOwnerEmail);
   const savedPlaylistsStorageKey = buildUserScopedStorageKey(
@@ -3464,6 +3698,49 @@ export function App() {
   }, [currentPlaybackCueStorageKey, playbackCues]);
 
   useEffect(() => {
+    if (!currentMixSnapshotStorageKey) {
+      loadedMixSnapshotStorageKeyRef.current = currentMixSnapshotStorageKey;
+      setMixSnapshots([]);
+      return;
+    }
+
+    try {
+      const raw = readScopedStorageValue(
+        currentMixSnapshotStorageKey,
+        currentMixSnapshotLegacyStorageKey ?? currentMixSnapshotStorageKey,
+      );
+      if (!raw) {
+        loadedMixSnapshotStorageKeyRef.current = currentMixSnapshotStorageKey;
+        setMixSnapshots([]);
+        return;
+      }
+
+      const parsed = JSON.parse(raw) as unknown[];
+      const nextMixSnapshots = sortMixSnapshots(
+        (Array.isArray(parsed) ? parsed : [])
+          .map((candidate) => sanitizeMixSnapshot(candidate))
+          .filter((candidate): candidate is MixSnapshot => Boolean(candidate)),
+      );
+      loadedMixSnapshotStorageKeyRef.current = currentMixSnapshotStorageKey;
+      setMixSnapshots(nextMixSnapshots);
+    } catch {
+      loadedMixSnapshotStorageKeyRef.current = currentMixSnapshotStorageKey;
+      setMixSnapshots([]);
+    }
+  }, [currentMixSnapshotLegacyStorageKey, currentMixSnapshotStorageKey]);
+
+  useEffect(() => {
+    if (
+      !currentMixSnapshotStorageKey ||
+      loadedMixSnapshotStorageKeyRef.current !== currentMixSnapshotStorageKey
+    ) {
+      return;
+    }
+
+    window.localStorage.setItem(currentMixSnapshotStorageKey, JSON.stringify(mixSnapshots));
+  }, [currentMixSnapshotStorageKey, mixSnapshots]);
+
+  useEffect(() => {
     transportViewportDirtyRef.current = false;
   }, [selectedSessionSlug]);
 
@@ -3971,6 +4248,10 @@ export function App() {
   function commitPrimaryStemId(nextPrimaryStemId: string | null) {
     primaryStemIdRef.current = nextPrimaryStemId;
     setPrimaryStemId(nextPrimaryStemId);
+  }
+
+  function commitMixSnapshots(nextMixSnapshots: MixSnapshot[]) {
+    setMixSnapshots(sortMixSnapshots(nextMixSnapshots));
   }
 
   function createTransportSelection(
@@ -6137,6 +6418,44 @@ export function App() {
     }
   }
 
+  function handleSaveMixSnapshot() {
+    if (!currentMixSnapshotStorageKey || !visibleStems.length) {
+      return;
+    }
+
+    const nextMixSnapshot = buildMixSnapshotFromStems(
+      stemsRef.current,
+      primaryStemIdRef.current,
+      getNextMixSnapshotLabel(mixSnapshots),
+    );
+    commitMixSnapshots([nextMixSnapshot, ...mixSnapshots]);
+  }
+
+  function handleApplyMixSnapshot(mixSnapshotId: string) {
+    const selectedMixSnapshot =
+      mixSnapshots.find((mixSnapshot) => mixSnapshot.id === mixSnapshotId) ?? null;
+    if (!selectedMixSnapshot || !stemsRef.current.length) {
+      return;
+    }
+
+    const { nextStems, nextPrimaryStemId } = applyMixSnapshotToStems(
+      stemsRef.current,
+      selectedMixSnapshot,
+    );
+    commitPrimaryStemId(nextPrimaryStemId);
+    commitStems(nextStems);
+    syncActivePlaylistItemStemRoles(nextStems);
+    if (transportClockRef.current.isPlaying) {
+      void syncPlayback(nextStems);
+    }
+  }
+
+  function handleDeleteMixSnapshot(mixSnapshotId: string) {
+    commitMixSnapshots(
+      mixSnapshots.filter((mixSnapshot) => mixSnapshot.id !== mixSnapshotId),
+    );
+  }
+
   function handleJumpBy(deltaSeconds: number) {
     handleSeek(getCurrentTransportTime() + deltaSeconds);
   }
@@ -7456,6 +7775,63 @@ export function App() {
           >
             Restaurar todos
           </button>
+        </div>
+
+        <div className="studio-mix-snapshot-panel">
+          <div className="studio-section-heading">
+            <div className="studio-section-heading-copy">
+              <strong>Snapshots</strong>
+              <span>{mixSnapshotsSummary}</span>
+            </div>
+          </div>
+
+          <div className="studio-tool-grid">
+            <button
+              className="studio-control"
+              type="button"
+              onClick={handleSaveMixSnapshot}
+              disabled={!visibleStems.length || !currentMixSnapshotStorageKey}
+              title={saveMixSnapshotTitle}
+            >
+              Salvar snapshot
+            </button>
+          </div>
+
+          {mixSnapshots.length ? (
+            <div className="studio-mix-snapshot-list">
+              {mixSnapshots.map((mixSnapshot) => (
+                <article key={mixSnapshot.id} className="studio-mix-snapshot-row">
+                  <div className="studio-mix-snapshot-copy">
+                    <strong>{mixSnapshot.label}</strong>
+                    <span>{formatMixSnapshotSummary(mixSnapshot, stems)}</span>
+                  </div>
+                  <div className="studio-mix-snapshot-meta">
+                    <span>{formatMixSnapshotTimestamp(mixSnapshot.updatedAt)}</span>
+                    <button
+                      className="studio-control"
+                      type="button"
+                      onClick={() => handleApplyMixSnapshot(mixSnapshot.id)}
+                      title="Aplicar esta combinacao de mix"
+                    >
+                      Aplicar
+                    </button>
+                    <button
+                      className="studio-control"
+                      type="button"
+                      onClick={() => handleDeleteMixSnapshot(mixSnapshot.id)}
+                      title="Excluir este snapshot salvo"
+                    >
+                      Excluir
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="studio-muted">
+              Salve balances de estudo, versoes sem voz ou combinacoes por instrumento para recuperar depois.
+            </p>
+          )}
         </div>
 
         <div className="studio-mix-timeline-shell" aria-hidden="true">
@@ -9402,6 +9778,14 @@ export function App() {
     : "Esta música precisa ter metrônomo e BPM para usar a contagem";
   const globalVolumePercentLabel = `${Math.round(globalVolume * 100)}%`;
   const defaultStemRolesSummary = formatStoredStemRolesSummary(defaultStemRoles);
+  const mixSnapshotsSummary = currentMixSnapshotStorageKey
+    ? mixSnapshots.length
+      ? `${mixSnapshots.length} snapshot${mixSnapshots.length === 1 ? "" : "s"} salvo${mixSnapshots.length === 1 ? "" : "s"} nesta musica`
+      : "Salve combinacoes de stems, solo, mute e volume para reutilizar rapido"
+    : "Entre com seu usuario para persistir snapshots desta musica";
+  const saveMixSnapshotTitle = !currentMixSnapshotStorageKey
+    ? "Entre com seu usuario para salvar snapshots desta musica"
+    : "Salvar a mixagem atual com stems, solo, mute, volume e base";
   const selectedLoopPreset =
     loopPresets.find((loopPreset) => loopPreset.id === selectedLoopPresetId) ?? null;
   const selectedPlaybackCue =
