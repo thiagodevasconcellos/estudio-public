@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-08-04T17:48:55.870877+00:00",
+  "root": "guest-demo",
+  "windowHours": 0,
+  "requiredStems": [
+    "vocals",
+    "bass",
+    "drums",
+    "guitars",
+    "keys"
+  ],
+  "extraStems": [
+    "other"
+  ],
+  "sessions": [
+    {
+      "videoId": "",
+      "watchedAt": "2026-08-04T17:48:55.870877+00:00",
+      "watchTitle": "Estudio Public Demo - Synthetic Pulse Session",
+      "trackId": "public-demo:guest-demo:public-demo-synthetic-session",
+      "trackTitle": "Synthetic Pulse Session",
+      "slug": "public-demo-synthetic-session",
+      "artist": "Estudio Public Demo",
+      "album": "Synthetic Demo Library",
+      "artworkPath": "library/guest-demo/public-demo-synthetic-session/artwork/cover.svg",
+      "year": 2026,
+      "bpm": 120,
+      "key": "A minor",
+      "durationSeconds": 18.0,
+      "availableStems": [
+        "bass",
+        "drums",
+        "guitars",
+        "keys",
+        "other",
+        "vocals"
+      ],
+      "requestedStems": [
+        "vocals",
+        "bass",
+        "drums",
+        "guitars",
+        "keys",
+        "other"
+      ],
+      "files": {
+        "original": "library/guest-demo/public-demo-synthetic-session/original/original.wav",
+        "stems": {
+          "drums": "library/guest-demo/public-demo-synthetic-session/stems/drums.wav",
+          "bass": "library/guest-demo/public-demo-synthetic-session/stems/bass.wav",
+          "other": "library/guest-demo/public-demo-synthetic-session/stems/other.wav",
+          "vocals": "library/guest-demo/public-demo-synthetic-session/stems/vocals.wav",
+          "guitars": "library/guest-demo/public-demo-synthetic-session/stems/guitars.wav",
+          "keys": "library/guest-demo/public-demo-synthetic-session/stems/keys.wav"
+        },
+        "metronome": {
+          "metronome": "library/guest-demo/public-demo-synthetic-session/metronome/metronome.wav"
+        },
+        "analysis": {}
+      },
+      "source": "synthetic-public-demo"
+    }
+  ]
+}
