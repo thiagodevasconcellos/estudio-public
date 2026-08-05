@@ -63,6 +63,14 @@ The public demo uses generated WAV stems and a synthetic catalog, so it is fully
 
 ![Estudio public demo](./docs/screenshots/public-demo.png)
 
+Transport and mix snapshot workflow:
+
+![Estudio transport and mix snapshots](./docs/screenshots/mix-snapshots-and-transport.png)
+
+Mobile-oriented playback controls:
+
+![Estudio mobile transport](./docs/screenshots/mobile-transport.png)
+
 ## Repository layout
 
 ```text
